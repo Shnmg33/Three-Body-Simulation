@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>三体问题数值模拟 — 交互式可视化</title>
+<style>
+/* ============================================================
+   CSS Reset & Base
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg-deep: #0a0a12;
+  --bg-panel: #12121f;
+  --bg-card: #1a1a2e;
+  --bg-input: #151525;
+  --border: #2a2a40;
+  --border-focus: #4a6cf7;
+  --text: #c8c8d4;
+  --text-dim: #7a7a90;
+  --text-bright: #e8e8f4;
+  --accent: #4a6cf7;
+  --accent-glow: rgba(74,108,247,0.3);
+  --red: #E74C3C;
+  --blue: #3498DB;
+  --gold: #F39C12;
+  --green: #2ECC71;
+  --red-glow: rgba(231,76,60,0.4);
+  --blue-glow: rgba(52,152,219,0.4);
+  --gold-glow: rgba(243,156,18,0.4);
+  --radius: 10px;
+  --radius-sm: 6px;
+  --transition: 0.2s ease;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+  background: var(--bg-deep);
+  color: var(--text);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ============================================================
+   Layout
+   ============================================================ */
+#app {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  grid-template-rows: 52px 1fr 180px;
+  height: 100vh;
+  gap: 0;
+}
+
+#header {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  z-index: 10;
+}
+
+#header .title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--text-bright);
+}
+
+#header .title span { color: var(--accent); }
+
+#header .badge {
+  font-size: 11px;
+  background: var(--accent);
+  color: #fff;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+#canvas-panel {
+  grid-column: 1; grid-row: 2;
+  position: relative;
+  background: radial-gradient(ellipse at center, #0f0f1e 0%, #080810 100%);
+  cursor: grab;
+  overflow: hidden;
+}
+
+#canvas-panel:active { cursor: grabbing; }
+
+#canvas-panel canvas { display: block; position: absolute; top: 0; left: 0; }
+
+#canvas-main  { width: 100% !important; height: 100% !important; }
+#canvas-compare { width: 100% !important; height: 100% !important; display: none; }
+
+#canvas-panel.compare-mode #canvas-main  { width: 50% !important; left: 0; }
+#canvas-panel.compare-mode #canvas-compare { display: block; width: 50% !important; left: 50%; border-left: 1px solid var(--border); }
+
+#canvas-panel .overlay-info {
+  position: absolute; top: 12px; left: 16px;
+  font-size: 12px; color: var(--text-dim);
+  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#canvas-panel .overlay-info .val { color: var(--text-bright); }
+
+/* ============================================================
+   Sidebar
+   ============================================================ */
+#sidebar {
+  grid-column: 2; grid-row: 2 / 4;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+#sidebar::-webkit-scrollbar { width: 4px; }
+#sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+/* ============================================================
+   Preset Buttons
+   ============================================================ */
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset-btn {
+  flex: 1; min-width: 70px;
+  padding: 8px 6px;
+  font-size: 11px; font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text);
+  cursor: pointer;
+  transition: all var(--transition);
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+.preset-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-bright);
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+.preset-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 16px var(--accent-glow);
+}
+
+/* ============================================================
+   Card Sections
+   ============================================================ */
+.section {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.section-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.section-title::before {
+  content: '';
+  display: inline-block;
+  width: 3px; height: 12px;
+  background: var(--accent);
+  border-radius: 3px;
+}
+
+/* ============================================================
+   Parameter Controls
+   ============================================================ */
+.param-group {
+  display: grid;
+  grid-template-columns: 42px 1fr 36px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.param-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-align: right;
+  letter-spacing: 0.3px;
+}
+
+.param-label.body-0 { color: var(--red); }
+.param-label.body-1 { color: var(--blue); }
+.param-label.body-2 { color: var(--gold); }
+
+.param-slider {
+  -webkit-appearance: none;
+  width: 100%; height: 4px;
+  background: var(--border);
+  border-radius: 4px;
+  outline: none;
+  cursor: pointer;
+}
+
+.param-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg-card);
+  cursor: pointer;
+  box-shadow: 0 0 8px var(--accent-glow);
+  transition: all var(--transition);
+}
+
+.param-slider::-webkit-slider-thumb:hover { transform: scale(1.15); }
+
+.param-slider.r { --accent: var(--red); }
+.param-slider.b { --accent: var(--blue); }
+.param-slider.g { --accent: var(--gold); }
+
+.param-slider.r::-webkit-slider-thumb { background: var(--red); box-shadow: 0 0 8px var(--red-glow); }
+.param-slider.b::-webkit-slider-thumb { background: var(--blue); box-shadow: 0 0 8px var(--blue-glow); }
+.param-slider.g::-webkit-slider-thumb { background: var(--gold); box-shadow: 0 0 8px var(--gold-glow); }
+
+.param-value {
+  font-size: 10px;
+  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  color: var(--text);
+  text-align: center;
+}
+
+/* ============================================================
+   Action Buttons
+   ============================================================ */
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  flex: 1; min-width: 60px;
+  padding: 9px 12px;
+  font-size: 12px; font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition);
+  letter-spacing: 0.3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.btn-play {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn-play:hover { box-shadow: 0 0 20px var(--accent-glow); }
+.btn-play.paused { background: var(--bg-card); border-color: var(--border); color: var(--text); }
+
+.btn-reset {
+  background: var(--bg-card);
+  color: var(--text);
+}
+
+.btn-reset:hover { border-color: #ff6b6b; color: #ff6b6b; }
+
+.btn-compare {
+  background: var(--bg-card);
+  color: var(--text);
+}
+
+.btn-compare:hover, .btn-compare.active {
+  border-color: var(--gold);
+  color: var(--gold);
+  box-shadow: 0 0 12px var(--gold-glow);
+}
+
+/* ============================================================
+   Stats / Energy Display
+   ============================================================ */
+.stats-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stat-item {
+  flex: 1; min-width: 60px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  text-align: center;
+}
+
+.stat-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+  margin-bottom: 3px;
+}
+
+.stat-value {
+  font-size: 14px;
+  font-weight: 700;
+  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  color: var(--text-bright);
+}
+
+.stat-value.energy-ok { color: var(--green); }
+.stat-value.energy-warn { color: var(--gold); }
+.stat-value.energy-bad { color: var(--red); }
+
+/* ============================================================
+   Energy Mini Plot
+   ============================================================ */
+#energy-panel {
+  grid-column: 1; grid-row: 3;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  position: relative;
+}
+
+#energy-panel canvas { display: block; }
+
+/* Compare Mode labels */
+.compare-label {
+  position: absolute; top: 8px;
+  font-size: 10px; font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+  pointer-events: none;
+  z-index: 5;
+  padding: 3px 8px;
+  background: rgba(0,0,0,0.5);
+  border-radius: 4px;
+}
+
+#label-left  { left: 12px; }
+#label-right { left: calc(50% + 12px); }
+
+#canvas-panel.compare-mode #label-left,
+#canvas-panel.compare-mode #label-right { display: block !important; }
+
+/* ============================================================
+   Tooltip & Animations
+   ============================================================ */
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.section { animation: fadeIn 0.3s ease; }
+
+/* Speed slider special */
+.speed-display {
+  display: inline-block;
+  min-width: 28px; text-align: center;
+  font-weight: 700;
+  color: var(--accent);
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- Header -->
+  <div id="header">
+    <div class="title">🌌 <span>三体问题</span> · 交互式数值模拟</div>
+    <div class="badge">RK4 · Canvas</div>
+  </div>
+
+  <!-- Main Canvas -->
+  <div id="canvas-panel">
+    <canvas id="canvas-main"></canvas>
+    <canvas id="canvas-compare"></canvas>
+    <div class="overlay-info" id="overlay-info">
+      t = <span class="val" id="info-time">0.00</span> ·
+      E<sub>drift</sub> = <span class="val" id="info-drift">0.0000%</span>
+    </div>
+    <div class="compare-label" id="label-left" style="display:none">基准轨道 · Figure-8</div>
+    <div class="compare-label" id="label-right" style="display:none">微扰轨道 · ε=0.01</div>
+  </div>
+
+  <!-- Sidebar -->
+  <div id="sidebar">
+    <!-- Presets -->
+    <div class="section">
+      <div class="section-title">预设场景</div>
+      <div class="presets" id="presets">
+        <button class="preset-btn active" data-preset="figure8">🔵 Figure-8</button>
+        <button class="preset-btn" data-preset="perturbed">🦋 微扰</button>
+        <button class="preset-btn" data-preset="random">🎲 随机</button>
+        <button class="preset-btn" data-preset="twobody">🔗 两体</button>
+      </div>
+    </div>
+
+    <!-- Body Parameters -->
+    <div class="section" id="section-params">
+      <div class="section-title">天体参数</div>
+      <div id="param-container"></div>
+    </div>
+
+    <!-- Simulation Controls -->
+    <div class="section">
+      <div class="section-title">模拟控制</div>
+      <div class="param-group">
+        <span class="param-label" style="color:var(--text-dim)">G</span>
+        <input type="range" class="param-slider" id="slider-G" min="0.1" max="3" step="0.05" value="1.0">
+        <span class="param-value" id="val-G">1.00</span>
+      </div>
+      <div class="param-group">
+        <span class="param-label" style="color:var(--text-dim)">dt</span>
+        <input type="range" class="param-slider" id="slider-dt" min="0.0001" max="0.01" step="0.0001" value="0.001">
+        <span class="param-value" id="val-dt">0.0010</span>
+      </div>
+      <div class="param-group">
+        <span class="param-label" style="color:var(--text-dim)">软化</span>
+        <input type="range" class="param-slider" id="slider-soft" min="0.0001" max="0.05" step="0.0001" value="0.001">
+        <span class="param-value" id="val-soft">0.0010</span>
+      </div>
+      <div class="param-group">
+        <span class="param-label" style="color:var(--text-dim)">速度</span>
+        <input type="range" class="param-slider" id="slider-speed" min="1" max="30" step="1" value="10">
+        <span class="param-value" id="val-speed">10×</span>
+      </div>
+      <div class="param-group">
+        <span class="param-label" style="color:var(--text-dim)">拖尾</span>
+        <input type="range" class="param-slider" id="slider-trail" min="100" max="2000" step="50" value="600">
+        <span class="param-value" id="val-trail">600</span>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="actions">
+      <button class="btn btn-play" id="btn-play" title="暂停 / 播放">⏯ 暂停</button>
+      <button class="btn btn-reset" id="btn-reset" title="重置模拟">↺ 重置</button>
+      <button class="btn btn-compare" id="btn-compare" title="对比混沌效应">⚡ 对比</button>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-row">
+      <div class="stat-item">
+        <div class="stat-label">时间 t</div>
+        <div class="stat-value" id="stat-time">0.000</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-label">能量漂移</div>
+        <div class="stat-value energy-ok" id="stat-drift">0.000%</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-label">总步数</div>
+        <div class="stat-value" id="stat-steps">0</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Energy Mini Plot -->
+  <div id="energy-panel">
+    <canvas id="canvas-energy"></canvas>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   Three-Body System — JavaScript RK4 Implementation
+   ============================================================ */
+class ThreeBodySystem {
+  constructor(masses, G = 1.0, softening = 0.001) {
+    this.masses = new Float64Array(masses);
+    this.G = G;
+    this.softening = softening;
+  }
+
+  odeRhs(Y) {
+    const m = this.masses;
+    const G = this.G;
+    const eps2 = this.softening * this.softening;
+    const dY = new Float64Array(12);
+
+    for (let i = 0; i < 3; i++) {
+      const i4 = i * 4;
+      const xi = Y[i4], yi = Y[i4 + 1];
+      let ax = 0, ay = 0;
+      for (let j = 0; j < 3; j++) {
+        if (i === j) continue;
+        const j4 = j * 4;
+        const dx = xi - Y[j4];
+        const dy = yi - Y[j4 + 1];
+        const r = Math.sqrt(dx * dx + dy * dy + eps2);
+        const f = -G * m[j] / (r * r * r);
+        ax += f * dx;
+        ay += f * dy;
+      }
+      dY[i4] = Y[i4 + 2];       // dx/dt = vx
+      dY[i4 + 1] = Y[i4 + 3];   // dy/dt = vy
+      dY[i4 + 2] = ax;          // dvx/dt = ax
+      dY[i4 + 3] = ay;          // dvy/dt = ay
+    }
+    return dY;
+  }
+
+  computeEnergy(Y) {
+    const m = this.masses;
+    const G = this.G;
+    const eps2 = this.softening * this.softening;
+    let kinetic = 0, potential = 0;
+    for (let i = 0; i < 3; i++) {
+      const i4 = i * 4;
+      const vx = Y[i4 + 2], vy = Y[i4 + 3];
+      kinetic += 0.5 * m[i] * (vx * vx + vy * vy);
+    }
+    for (let i = 0; i < 3; i++) {
+      for (let j = i + 1; j < 3; j++) {
+        const i4 = i * 4, j4 = j * 4;
+        const dx = Y[i4] - Y[j4], dy = Y[i4 + 1] - Y[j4 + 1];
+        const r = Math.sqrt(dx * dx + dy * dy + eps2);
+        potential -= G * m[i] * m[j] / r;
+      }
+    }
+    return { kinetic, potential, total: kinetic + potential };
+  }
+
+  /* Single RK4 step */
+  rk4Step(Y, dt) {
+    const k1 = this.odeRhs(Y);
+    const Y2 = new Float64Array(12);
+    for (let i = 0; i < 12; i++) Y2[i] = Y[i] + 0.5 * dt * k1[i];
+    const k2 = this.odeRhs(Y2);
+    const Y3 = new Float64Array(12);
+    for (let i = 0; i < 12; i++) Y3[i] = Y[i] + 0.5 * dt * k2[i];
+    const k3 = this.odeRhs(Y3);
+    const Y4 = new Float64Array(12);
+    for (let i = 0; i < 12; i++) Y4[i] = Y[i] + dt * k3[i];
+    const k4 = this.odeRhs(Y4);
+    const Ynew = new Float64Array(12);
+    for (let i = 0; i < 12; i++) Ynew[i] = Y[i] + dt * (k1[i] + 2*k2[i] + 2*k3[i] + k4[i]) / 6;
+    return Ynew;
+  }
+}
+
+/* ============================================================
+   Simulation State
+   ============================================================ */
+class Simulation {
+  constructor(config) {
+    this.config = config;
+    this.system = new ThreeBodySystem(config.masses, config.G, config.softening);
+    this.Y = new Float64Array(config.initialState);
+    this.t = 0;
+    this.steps = 0;
+    this.e0 = this.system.computeEnergy(this.Y).total;
+
+    // Trail history: ring buffer of {x1,y1,x2,y2,x3,y3}
+    this.trailMax = 600;
+    this.trail = [];
+    this.trailTimes = [];
+  }
+
+  step(dt, stepsPerFrame) {
+    let Y = this.Y, t = this.t;
+    for (let s = 0; s < stepsPerFrame; s++) {
+      Y = this.system.rk4Step(Y, dt);
+      t += dt;
+    }
+    this.Y = Y;
+    this.t = t;
+    this.steps += stepsPerFrame;
+
+    // Record trail point
+    this.trail.push([
+      Y[0], Y[1], Y[4], Y[5], Y[8], Y[9]
+    ]);
+    this.trailTimes.push(this.t);
+    while (this.trail.length > this.trailMax) {
+      this.trail.shift();
+      this.trailTimes.shift();
+    }
+  }
+
+  getEnergyDrift() {
+    const e = this.system.computeEnergy(this.Y);
+    const denom = Math.abs(this.e0) || 1.0;
+    return { ...e, drift: Math.abs(e.total - this.e0) / denom * 100 };
+  }
+
+  reset() {
+    this.Y = new Float64Array(this.config.initialState);
+    this.t = 0;
+    this.steps = 0;
+    this.trail = [];
+    this.trailTimes = [];
+    this.e0 = this.system.computeEnergy(this.Y).total;
+  }
+}
+
+/* ============================================================
+   Preset Configurations
+   ============================================================ */
+const PRESETS = {
+  figure8: {
+    name: 'Figure-8 周期轨道',
+    masses: [1.0, 1.0, 1.0],
+    positions: [
+      [-0.97000436,  0.24308753],
+      [ 0.97000436, -0.24308753],
+      [ 0.0,          0.0       ],
+    ],
+    velocities: [
+      [ 0.466203685,  0.43236573],
+      [ 0.466203685,  0.43236573],
+      [-0.93240737,  -0.86473146],
+    ],
+    G: 1.0, dt: 0.001, softening: 0.001, tMax: 31.63,
+  },
+  perturbed: {
+    name: '微扰 Figure-8 (ε=0.01)',
+    masses: [1.0, 1.0, 1.0],
+    positions: [
+      [-0.97000436,  0.24308753],
+      [ 0.97000436, -0.24308753],
+      [ 0.0,          0.0       ],
+    ],
+    velocities: [
+      [ 0.466203685,  0.43236573],
+      [ 0.476203685,  0.43236573], // vx + 0.01
+      [-0.93240737,  -0.86473146],
+    ],
+    G: 1.0, dt: 0.001, softening: 0.001, tMax: 31.63,
+  },
+  random: {
+    name: '随机初始条件',
+    masses: [1.34176923, 1.10721491, 1.40101854],
+    positions: [
+      [ 1.2526,  0.0992],
+      [-0.8104, -1.4167],
+      [-0.7276,  1.2796],
+    ],
+    velocities: [
+      [-0.1997,  0.5037],
+      [ 0.5780, -0.3227],
+      [-0.3164, -0.6087],
+    ],
+    G: 1.0, dt: 0.0005, softening: 0.005, tMax: 10.0,
+  },
+  twobody: {
+    name: '两体退化测试',
+    masses: [1.0, 1.0, 0.0],
+    positions: [
+      [ 0.0,  0.5],
+      [ 0.0, -0.5],
+      [ 5.0,  5.0],
+    ],
+    velocities: [
+      [ 0.5,  0.0],
+      [-0.5,  0.0],
+      [ 0.0,  0.0],
+    ],
+    G: 1.0, dt: 0.001, softening: 0.001, tMax: 20.0,
+  },
+};
+
+function configFromPreset(key) {
+  const p = PRESETS[key];
+  const Y0 = new Float64Array(12);
+  for (let i = 0; i < 3; i++) {
+    Y0[i*4]     = p.positions[i][0];
+    Y0[i*4 + 1] = p.positions[i][1];
+    Y0[i*4 + 2] = p.velocities[i][0];
+    Y0[i*4 + 3] = p.velocities[i][1];
+  }
+  return {
+    name: p.name,
+    masses: p.masses.slice(),
+    positions: p.positions.map(r => r.slice()),
+    velocities: p.velocities.map(r => r.slice()),
+    initialState: Y0,
+    G: p.G, dt: p.dt, softening: p.softening, tMax: p.tMax,
+  };
+}
+
+/* ============================================================
+   Canvas Renderer
+   ============================================================ */
+const COLORS = ['#E74C3C', '#3498DB', '#F39C12'];
+const GLOW_COLORS = [
+  'rgba(231,76,60,0.6)',
+  'rgba(52,152,219,0.6)',
+  'rgba(243,156,18,0.6)',
+];
+
+function drawStarfield(ctx, w, h, stars) {
+  for (const s of stars) {
+    ctx.fillStyle = s.color;
+    ctx.fillRect(s.x, s.y, s.size, s.size);
+  }
+}
+
+function generateStars(w, h, count) {
+  const stars = [];
+  for (let i = 0; i < count; i++) {
+    const brightness = 0.3 + Math.random() * 0.7;
+    stars.push({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      size: Math.random() < 0.1 ? 1.5 : 0.5,
+      color: `rgba(180,190,220,${brightness})`,
+    });
+  }
+  return stars;
+}
+
+class Renderer {
+  constructor(canvas, name = '') {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.name = name;
+    this.viewCX = 0;
+    this.viewCY = 0;
+    this.viewScale = 50; // pixels per unit
+    this.stars = [];
+    this._resize();
+  }
+
+  _resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    const w = this.canvas.width = rect.width || 800;
+    const h = this.canvas.height = rect.height || 600;
+    this.stars = generateStars(w, h, 120);
+    this.viewCX = w / 2;
+    this.viewCY = h / 2;
+  }
+
+  worldToScreen(wx, wy) {
+    return [
+      this.viewCX + wx * this.viewScale,
+      this.viewCY - wy * this.viewScale,
+    ];
+  }
+
+  render(sim, isCompareRight = false) {
+    const ctx = this.ctx;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+
+    // Clear
+    ctx.fillStyle = '#080810';
+    ctx.fillRect(0, 0, w, h);
+    drawStarfield(ctx, w, h, this.stars);
+
+    // Grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = 0.5;
+    const gridSpacing = this.viewScale; // 1 unit spacing in pixels
+    const xStart = this.viewCX % gridSpacing;
+    const yStart = this.viewCY % gridSpacing;
+    for (let x = xStart; x < w; x += gridSpacing) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let y = yStart; y < h; y += gridSpacing) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    // Trail
+    const trail = sim.trail;
+    if (trail.length > 1) {
+      for (let bodyIdx = 0; bodyIdx < 3; bodyIdx++) {
+        const ci = bodyIdx * 2;
+        ctx.beginPath();
+        const [sx0, sy0] = this.worldToScreen(trail[0][ci], trail[0][ci+1]);
+        ctx.moveTo(sx0, sy0);
+
+        for (let i = 1; i < trail.length; i++) {
+          const alpha = 0.15 + 0.6 * (i / trail.length);
+          ctx.strokeStyle = COLORS[bodyIdx].replace(')', `, ${alpha})`).replace('rgb', 'rgba');
+          if (COLORS[bodyIdx].startsWith('#')) {
+            const r = parseInt(COLORS[bodyIdx].slice(1,3), 16);
+            const g = parseInt(COLORS[bodyIdx].slice(3,5), 16);
+            const b = parseInt(COLORS[bodyIdx].slice(5,7), 16);
+            ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+          }
+          ctx.lineWidth = 0.6 + 1.0 * (i / trail.length);
+          const [sx, sy] = this.worldToScreen(trail[i][ci], trail[i][ci+1]);
+          ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // Current bodies with glow
+    const Y = sim.Y;
+    const sizes = sim.config.masses.map(m => 6 + m * 6);
+    for (let i = 0; i < 3; i++) {
+      const [sx, sy] = this.worldToScreen(Y[i*4], Y[i*4+1]);
+
+      // Glow
+      const glow = ctx.createRadialGradient(sx, sy, sizes[i]*0.3, sx, sy, sizes[i]*2.5);
+      glow.addColorStop(0, GLOW_COLORS[i]);
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(sx, sy, sizes[i]*2.5, 0, Math.PI*2); ctx.fill();
+
+      // Body
+      ctx.fillStyle = COLORS[i];
+      ctx.beginPath(); ctx.arc(sx, sy, sizes[i], 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Name label
+    if (this.name && !isCompareRight) {
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = '11px "Microsoft YaHei", sans-serif';
+      ctx.fillText(this.name, 10, h - 10);
+    }
+  }
+
+  autoFit(sim) {
+    this._resize(); // ensure canvas has proper dimensions
+    // Find bounding box of all trail points and initial positions
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const positions = sim.config.positions;
+    for (let i = 0; i < 3; i++) {
+      const range = 1.5; // expand search range for long-running sims
+      minX = Math.min(minX, positions[i][0] - range);
+      maxX = Math.max(maxX, positions[i][0] + range);
+      minY = Math.min(minY, positions[i][1] - range);
+      maxY = Math.max(maxY, positions[i][1] + range);
+    }
+    const margin = 0.8;
+    minX -= margin; maxX += margin;
+    minY -= margin; maxY += margin;
+    const rangeX = maxX - minX || 1;
+    const rangeY = maxY - minY || 1;
+    const w = this.canvas.width || 800;
+    const h = this.canvas.height || 600;
+    const pad = 50;
+    this.viewScale = Math.min((w - pad*2) / rangeX, (h - pad*2) / rangeY);
+    this.viewCX = w / 2 - (minX + maxX) / 2 * this.viewScale;
+    this.viewCY = h / 2 + (minY + maxY) / 2 * this.viewScale;
+  }
+}
+
+/* ============================================================
+   Energy Plot Renderer
+   ============================================================ */
+class EnergyRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.history = []; // {t, kinetic, potential, total}
+    this.maxPoints = 300;
+  }
+
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    this.canvas.width = rect.width || 800;
+    this.canvas.height = rect.height || 180;
+  }
+
+  push(t, energy) {
+    this.history.push({ t, ...energy });
+    while (this.history.length > this.maxPoints) this.history.shift();
+  }
+
+  clear() { this.history = []; }
+
+  render() {
+    const ctx = this.ctx;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const hist = this.history;
+
+    ctx.fillStyle = '#12121f';
+    ctx.fillRect(0, 0, w, h);
+
+    if (hist.length < 2) return;
+
+    const pad = { top: 20, right: 50, bottom: 26, left: 55 };
+    const pw = w - pad.left - pad.right;
+    const ph = h - pad.top - pad.bottom;
+
+    // Find value range
+    let minV = Infinity, maxV = -Infinity;
+    for (const p of hist) {
+      minV = Math.min(minV, p.kinetic, p.potential, p.total);
+      maxV = Math.max(maxV, p.kinetic, p.potential, p.total);
+    }
+    const range = maxV - minV || 1;
+    minV -= range * 0.1; maxV += range * 0.1;
+
+    const tMin = hist[0].t, tMax = hist[hist.length-1].t;
+    const tRange = tMax - tMin || 1;
+
+    const toX = (t) => pad.left + (t - tMin) / tRange * pw;
+    const toY = (v) => pad.top + ph - (v - minV) / (maxV - minV) * ph;
+
+    // Grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 0.5;
+    for (let i = 0; i <= 4; i++) {
+      const y = pad.top + ph * i / 4;
+      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left+pw, y); ctx.stroke();
+    }
+
+    // Axes
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(pad.left, pad.top); ctx.lineTo(pad.left, pad.top+ph); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(pad.left, pad.top+ph); ctx.lineTo(pad.left+pw, pad.top+ph); ctx.stroke();
+
+    // Labels
+    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '9px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(maxV.toFixed(1), pad.left-6, pad.top+10);
+    ctx.fillText(minV.toFixed(1), pad.left-6, pad.top+ph+4);
+    ctx.textAlign = 'center';
+    ctx.fillText(tMin.toFixed(1), pad.left, pad.top+ph+14);
+    ctx.fillText(tMax.toFixed(1), pad.left+pw, pad.top+ph+14);
+    ctx.fillText('t', pad.left+pw/2, pad.top+ph+24);
+    ctx.textAlign = 'left';
+    ctx.fillText('E', pad.left-40, pad.top+ph/2);
+
+    // Draw lines
+    const drawLine = (key, color, dash) => {
+      ctx.strokeStyle = color; ctx.lineWidth = 1.2;
+      ctx.setLineDash(dash || []);
+      ctx.beginPath();
+      let first = true;
+      for (const p of hist) {
+        const x = toX(p.t), y = toY(p[key]);
+        if (first) { ctx.moveTo(x, y); first = false; }
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+
+    drawLine('kinetic', '#E74C3C', []);
+    drawLine('potential', '#3498DB', []);
+    drawLine('total', '#2ECC71', []);
+
+    // Legend
+    const legendY = pad.top + 4;
+    [
+      ['动能 T', '#E74C3C', pad.left+6],
+      ['势能 U', '#3498DB', pad.left+70],
+      ['总能量 E', '#2ECC71', pad.left+134],
+    ].forEach(([label, color, lx]) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(lx, legendY, 12, 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.font = '9px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(label, lx+16, legendY+6);
+    });
+
+    // Title
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.font = '10px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('系统能量随时间变化', pad.left, pad.top - 5);
+  }
+}
+
+/* ============================================================
+   App Controller
+   ============================================================ */
+class App {
+  constructor() {
+    // Canvas elements
+    this.canvasMain = document.getElementById('canvas-main');
+    this.canvasCompare = document.getElementById('canvas-compare');
+    this.canvasEnergy = document.getElementById('canvas-energy');
+    this.canvasPanel = document.getElementById('canvas-panel');
+
+    // Renderers
+    this.renderer = new Renderer(this.canvasMain);
+    this.rendererCompare = new Renderer(this.canvasCompare, '微扰轨道');
+    this.energyRenderer = new EnergyRenderer(this.canvasEnergy);
+
+    // Simulation
+    this.currentPreset = 'figure8';
+    this.config = configFromPreset('figure8');
+    this.sim = new Simulation(this.config);
+    this.simCompare = null;
+
+    // State
+    this.paused = false;
+    this.compareMode = false;
+    this.speed = 10; // steps per frame
+    this.trailLength = 600;
+    this.animId = null;
+    this.lastEnergyLog = 0;
+
+    // Init
+    this.renderer.autoFit(this.sim);
+    this.setupStars();
+    this.buildParamUI();
+    this.bindEvents();
+    this.resize();
+    this.updateSliders();
+    this.loop();
+  }
+
+  setupStars() {
+    // Stars are regenerated on resize via Renderer
+  }
+
+  buildParamUI() {
+    const container = document.getElementById('param-container');
+    const bodies = [
+      { idx: 0, label: '天体1', cls: 'body-0', color: 'r' },
+      { idx: 1, label: '天体2', cls: 'body-1', color: 'b' },
+      { idx: 2, label: '天体3', cls: 'body-2', color: 'g' },
+    ];
+
+    let html = '';
+    for (const b of bodies) {
+      html += `
+        <div style="font-size:10px;font-weight:700;color:${COLORS[b.idx]};margin:8px 0 4px 0;letter-spacing:0.5px">
+          ● ${b.label} (质量: <span id="mass-val-${b.idx}">1.00</span>)
+        </div>
+        <div class="param-group">
+          <span class="param-label ${b.cls}">m</span>
+          <input type="range" class="param-slider ${b.color}" id="slider-m${b.idx}" min="0" max="3" step="0.01">
+          <span class="param-value" id="val-m${b.idx}">1.00</span>
+        </div>
+        <div class="param-group">
+          <span class="param-label ${b.cls}">x</span>
+          <input type="range" class="param-slider ${b.color}" id="slider-x${b.idx}" min="-3" max="3" step="0.005">
+          <span class="param-value" id="val-x${b.idx}">0.00</span>
+        </div>
+        <div class="param-group">
+          <span class="param-label ${b.cls}">y</span>
+          <input type="range" class="param-slider ${b.color}" id="slider-y${b.idx}" min="-3" max="3" step="0.005">
+          <span class="param-value" id="val-y${b.idx}">0.00</span>
+        </div>
+        <div class="param-group">
+          <span class="param-label ${b.cls}">vx</span>
+          <input type="range" class="param-slider ${b.color}" id="slider-vx${b.idx}" min="-2" max="2" step="0.005">
+          <span class="param-value" id="val-vx${b.idx}">0.00</span>
+        </div>
+        <div class="param-group">
+          <span class="param-label ${b.cls}">vy</span>
+          <input type="range" class="param-slider ${b.color}" id="slider-vy${b.idx}" min="-2" max="2" step="0.005">
+          <span class="param-value" id="val-vy${b.idx}">0.00</span>
+        </div>
+      `;
+    }
+    container.innerHTML = html;
+  }
+
+  updateSliders() {
+    const cfg = this.config;
+    // Global params
+    this.setSlider('slider-G', cfg.G);
+    this.setSlider('slider-dt', cfg.dt);
+    this.setSlider('slider-soft', cfg.softening);
+    this.setSlider('slider-speed', this.speed);
+    this.setSlider('slider-trail', this.trailLength);
+    document.getElementById('val-G').textContent = cfg.G.toFixed(2);
+    document.getElementById('val-dt').textContent = cfg.dt.toFixed(4);
+    document.getElementById('val-soft').textContent = cfg.softening.toFixed(4);
+    document.getElementById('val-speed').textContent = this.speed + '×';
+    document.getElementById('val-trail').textContent = this.trailLength;
+
+    // Body params
+    for (let i = 0; i < 3; i++) {
+      this.setSlider(`slider-m${i}`, cfg.masses[i]);
+      this.setSlider(`slider-x${i}`, cfg.positions[i][0]);
+      this.setSlider(`slider-y${i}`, cfg.positions[i][1]);
+      this.setSlider(`slider-vx${i}`, cfg.velocities[i][0]);
+      this.setSlider(`slider-vy${i}`, cfg.velocities[i][1]);
+      document.getElementById(`mass-val-${i}`).textContent = cfg.masses[i].toFixed(2);
+      document.getElementById(`val-m${i}`).textContent = cfg.masses[i].toFixed(2);
+      document.getElementById(`val-x${i}`).textContent = cfg.positions[i][0].toFixed(3);
+      document.getElementById(`val-y${i}`).textContent = cfg.positions[i][1].toFixed(3);
+      document.getElementById(`val-vx${i}`).textContent = cfg.velocities[i][0].toFixed(4);
+      document.getElementById(`val-vy${i}`).textContent = cfg.velocities[i][1].toFixed(4);
+    }
+  }
+
+  setSlider(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.value = val;
+  }
+
+  readSlidersIntoConfig() {
+    const cfg = this.config;
+    cfg.G = parseFloat(document.getElementById('slider-G')?.value) || cfg.G;
+    cfg.dt = parseFloat(document.getElementById('slider-dt')?.value) || cfg.dt;
+    cfg.softening = parseFloat(document.getElementById('slider-soft')?.value) || cfg.softening;
+    this.speed = parseInt(document.getElementById('slider-speed')?.value) || this.speed;
+    this.trailLength = parseInt(document.getElementById('slider-trail')?.value) || this.trailLength;
+    for (let i = 0; i < 3; i++) {
+      cfg.masses[i] = parseFloat(document.getElementById(`slider-m${i}`)?.value) || cfg.masses[i];
+      cfg.positions[i][0] = parseFloat(document.getElementById(`slider-x${i}`)?.value) || cfg.positions[i][0];
+      cfg.positions[i][1] = parseFloat(document.getElementById(`slider-y${i}`)?.value) || cfg.positions[i][1];
+      cfg.velocities[i][0] = parseFloat(document.getElementById(`slider-vx${i}`)?.value) || cfg.velocities[i][0];
+      cfg.velocities[i][1] = parseFloat(document.getElementById(`slider-vy${i}`)?.value) || cfg.velocities[i][1];
+    }
+    // Rebuild initialState
+    const Y0 = new Float64Array(12);
+    for (let i = 0; i < 3; i++) {
+      Y0[i*4]     = cfg.positions[i][0];
+      Y0[i*4 + 1] = cfg.positions[i][1];
+      Y0[i*4 + 2] = cfg.velocities[i][0];
+      Y0[i*4 + 3] = cfg.velocities[i][1];
+    }
+    cfg.initialState = Y0;
+    this.updateSliders();
+  }
+
+  applyConfig() {
+    this.readSlidersIntoConfig();
+    this.sim = new Simulation(this.config);
+    this.sim.trailMax = this.trailLength;
+    this.renderer.autoFit(this.sim);
+    this.energyRenderer.clear();
+    this.simCompare = null;
+  }
+
+  setPreset(key) {
+    this.currentPreset = key;
+    this.config = configFromPreset(key);
+    this.speed = key === 'random' ? 5 : 10;
+    this.trailLength = 600;
+    this.applyConfig();
+    this.updateSliders();
+
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    document.querySelector(`[data-preset="${key}"]`)?.classList.add('active');
+  }
+
+  toggleCompare() {
+    this.compareMode = !this.compareMode;
+    const btn = document.getElementById('btn-compare');
+
+    if (this.compareMode) {
+      btn.classList.add('active');
+      btn.textContent = '⚡ 关闭对比';
+      this.canvasPanel.classList.add('compare-mode');
+
+      // Setup compare simulation: always use perturbed version
+      this.configCompare = JSON.parse(JSON.stringify(this.config));
+      this.configCompare.positions = this.config.positions.map(r => [...r]);
+      this.configCompare.velocities = this.config.velocities.map(r => [...r]);
+      const Y0 = new Float64Array(12);
+      for (let i = 0; i < 3; i++) {
+        Y0[i*4]     = this.configCompare.positions[i][0];
+        Y0[i*4 + 1] = this.configCompare.positions[i][1];
+        Y0[i*4 + 2] = this.configCompare.velocities[i][0];
+        Y0[i*4 + 3] = this.configCompare.velocities[i][1];
+      }
+      // Apply perturbation to body 1's vx
+      this.configCompare.velocities[1][0] += 0.01;
+      Y0[1*4 + 2] += 0.01;
+      this.configCompare.initialState = Y0;
+      this.configCompare.name = this.config.name + ' (ε=0.01)';
+
+      this.simCompare = new Simulation(this.configCompare);
+      this.simCompare.trailMax = this.trailLength;
+      this.rendererCompare.autoFit(this.simCompare);
+    } else {
+      btn.classList.remove('active');
+      btn.textContent = '⚡ 对比';
+      this.canvasPanel.classList.remove('compare-mode');
+      this.simCompare = null;
+    }
+    // Small delay to let CSS reflow before measuring canvas sizes
+    setTimeout(() => this.resize(), 50);
+  }
+
+  bindEvents() {
+    // Preset buttons
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (this.compareMode) this.toggleCompare();
+        this.setPreset(btn.dataset.preset);
+      });
+    });
+
+    // Action buttons
+    document.getElementById('btn-play').addEventListener('click', () => {
+      this.paused = !this.paused;
+      const btn = document.getElementById('btn-play');
+      if (this.paused) {
+        btn.textContent = '▶ 播放';
+        btn.classList.add('paused');
+      } else {
+        btn.textContent = '⏯ 暂停';
+        btn.classList.remove('paused');
+      }
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      this.sim.reset();
+      this.energyRenderer.clear();
+      if (this.simCompare) {
+        this.simCompare.reset();
+      }
+    });
+
+    document.getElementById('btn-compare').addEventListener('click', () => {
+      this.toggleCompare();
+    });
+
+    // Slider changes
+    const sliderHandler = () => {
+      this.applyConfig();
+    };
+
+    const debouncedSliderHandler = this.debounce(sliderHandler, 300);
+
+    document.querySelectorAll('input[type="range"]').forEach(slider => {
+      slider.addEventListener('input', () => {
+        // Update display values immediately
+        const id = slider.id;
+        const valEl = document.getElementById('val-' + id.replace('slider-', ''));
+        if (valEl) {
+          const v = parseFloat(slider.value);
+          if (id === 'slider-G') valEl.textContent = v.toFixed(2);
+          else if (id === 'slider-dt') valEl.textContent = v.toFixed(4);
+          else if (id === 'slider-soft') valEl.textContent = v.toFixed(4);
+          else if (id === 'slider-speed') valEl.textContent = v + '×';
+          else if (id === 'slider-trail') valEl.textContent = v;
+          else if (id.startsWith('slider-m')) {
+            const i = parseInt(id.replace('slider-m',''));
+            document.getElementById(`mass-val-${i}`).textContent = v.toFixed(2);
+            valEl.textContent = v.toFixed(2);
+          }
+          else valEl.textContent = v.toFixed(3);
+        }
+      });
+      slider.addEventListener('change', debouncedSliderHandler);
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      switch (e.key.toLowerCase()) {
+        case ' ': e.preventDefault(); this.paused = !this.paused;
+          const btn = document.getElementById('btn-play');
+          btn.textContent = this.paused ? '▶ 播放' : '⏯ 暂停';
+          if (this.paused) btn.classList.add('paused'); else btn.classList.remove('paused');
+          break;
+        case 'r': this.sim.reset(); this.energyRenderer.clear();
+          if (this.simCompare) this.simCompare.reset(); break;
+        case 'c': this.toggleCompare(); break;
+        case '1': this.setPreset('figure8'); break;
+        case '2': this.setPreset('perturbed'); break;
+        case '3': this.setPreset('random'); break;
+        case '4': this.setPreset('twobody'); break;
+      }
+    });
+
+    // Resize
+    window.addEventListener('resize', () => this.resize());
+
+    // Canvas drag to pan
+    this.setupPanZoom();
+  }
+
+  setupPanZoom() {
+    let dragging = false, lastX = 0, lastY = 0;
+    const panel = this.canvasPanel;
+
+    panel.addEventListener('mousedown', (e) => {
+      if (e.target.tagName !== 'CANVAS') return;
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      this.renderer.viewCX += dx;
+      this.renderer.viewCY += dy;
+      this.rendererCompare.viewCX += dx;
+      this.rendererCompare.viewCY += dy;
+    });
+
+    window.addEventListener('mouseup', () => { dragging = false; });
+
+    panel.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 0.9 : 1.1;
+      const rect = panel.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      const r = this.compareMode && mx > rect.width / 2 ? this.rendererCompare : this.renderer;
+      r.viewScale *= factor;
+      r.viewCX = mx - (mx - r.viewCX) * factor;
+      r.viewCY = my - (my - r.viewCY) * factor;
+    }, { passive: false });
+
+    // Double-click to auto-fit
+    panel.addEventListener('dblclick', (e) => {
+      const rect = panel.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const target = this.compareMode && mx > rect.width / 2 ? 'compare' : 'main';
+      if (target === 'compare' && this.simCompare) {
+        this.rendererCompare.autoFit(this.simCompare);
+      } else {
+        this.renderer.autoFit(this.sim);
+      }
+    });
+  }
+
+  debounce(fn, delay) {
+    let timer;
+    return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), delay); };
+  }
+
+  resize() {
+    this.renderer._resize();
+    if (this.compareMode) {
+      this.rendererCompare._resize();
+    }
+    this.energyRenderer.resize();
+  }
+
+  loop() {
+    this.animId = requestAnimationFrame(() => this.loop());
+
+    // Step simulation
+    if (!this.paused) {
+      const stepsPerFrame = this.speed;
+      this.sim.step(this.config.dt, stepsPerFrame);
+      this.sim.trailMax = this.trailLength;
+
+      if (this.compareMode && this.simCompare) {
+        this.simCompare.step(this.configCompare?.dt || this.config.dt, stepsPerFrame);
+        this.simCompare.trailMax = this.trailLength;
+      }
+
+      // Log energy periodically
+      if (this.sim.t - this.lastEnergyLog > this.config.dt * stepsPerFrame * 10) {
+        this.lastEnergyLog = this.sim.t;
+        const e = this.sim.getEnergyDrift();
+        this.energyRenderer.push(this.sim.t, e);
+        if (this.compareMode && this.simCompare) {
+          // Also track compare energy
+        }
+      }
+    }
+
+    // Render
+    this.renderer.render(this.sim, false);
+    if (this.compareMode && this.simCompare) {
+      this.rendererCompare.render(this.simCompare, true);
+    }
+    this.energyRenderer.render();
+
+    // Update HUD
+    const e = this.sim.getEnergyDrift();
+    document.getElementById('info-time').textContent = this.sim.t.toFixed(2);
+    document.getElementById('info-drift').textContent = e.drift.toFixed(4) + '%';
+    document.getElementById('info-drift').style.color =
+      e.drift < 0.01 ? '#2ECC71' : e.drift < 1 ? '#F39C12' : '#E74C3C';
+
+    document.getElementById('stat-time').textContent = this.sim.t.toFixed(3);
+    document.getElementById('stat-drift').textContent = e.drift.toFixed(3) + '%';
+    document.getElementById('stat-drift').className =
+      'stat-value ' + (e.drift < 0.01 ? 'energy-ok' : e.drift < 1 ? 'energy-warn' : 'energy-bad');
+    document.getElementById('stat-steps').textContent = this.sim.steps.toLocaleString();
+  }
+}
+
+/* ============================================================
+   Launch
+   ============================================================ */
+window.addEventListener('DOMContentLoaded', () => {
+  new App();
+});
+</script>
+
+</body>
+</html>
